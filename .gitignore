@@ -315,3 +315,6 @@ Publications/
 # Local media / uploads
 uploads/
 media/
+
+.vercel
+.env*
