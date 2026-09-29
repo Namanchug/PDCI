@@ -117,10 +117,6 @@ const PHOTOS = [
   "/home-page-banner/banner-12.jpg",
   "/home-page-banner/banner-13.jpg",
   "/home-page-banner/banner-14.jpg",
-  "/home-page-banner/banner-15.jpg",
-  "/home-page-banner/banner-16.jpg",
-  "/home-page-banner/banner-17.jpg",
-  "/home-page-banner/banner-18.jpg",
 ];
 
 // ─── Component ─────────────────────────────────────────────────────────────────
@@ -161,6 +157,24 @@ export default function HomeClient() {
             style={{ aspectRatio: "16 / 9", maxHeight: "80vh", background: "#efece4" }}
           >
             <Image
+              src={PHOTOS[(active + 1) % PHOTOS.length]}
+              alt=""
+              aria-hidden="true"
+              fill
+              loading="eager"
+              sizes="(max-width: 1500px) 100vw, 1500px"
+              className="object-contain opacity-0 pointer-events-none"
+            />
+            <Image
+              src={PHOTOS[(active - 1 + PHOTOS.length) % PHOTOS.length]}
+              alt=""
+              aria-hidden="true"
+              fill
+              loading="eager"
+              sizes="(max-width: 1500px) 100vw, 1500px"
+              className="object-contain opacity-0 pointer-events-none"
+            />
+            <Image
               key={PHOTOS[active]}
               src={PHOTOS[active]}
               alt={`Police Dog Centre India K9 security operations — photo ${active + 1}`}
@@ -195,6 +209,30 @@ export default function HomeClient() {
             <div className="absolute bottom-3 right-3 rounded-full bg-black/50 px-3 py-1 text-xs font-medium text-white">
               {active + 1} / {PHOTOS.length}
             </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            {PHOTOS.map((src, i) => (
+              <button
+                key={src}
+                type="button"
+                onClick={() => setActive(i)}
+                aria-label={`Show photo ${i + 1}`}
+                aria-current={i === active ? "true" : undefined}
+                className={`relative h-11 w-16 sm:h-16 sm:w-24 shrink-0 overflow-hidden rounded-md transition-opacity ${i === active
+                  ? "opacity-100 ring-2 ring-[#c9a45a]"
+                  : "opacity-60 hover:opacity-100"
+                  }`}
+              >
+                <Image
+                  src={src}
+                  alt=""
+                  fill
+                  sizes="96px"
+                  className="object-cover"
+                />
+              </button>
+            ))}
           </div>
         </div>
       </section>
