@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase, Product } from "@/lib/supabase";
 import { useCart } from "@/context/CartContext";
+import { getVariantPrice } from "@/lib/pricing";
 import { ChevronLeft, ShoppingCart, X, ChevronLeft as Prev, ChevronRight as Next, ZoomIn } from "lucide-react";
 
 export default function ProductDetailClient() {
@@ -107,12 +108,14 @@ export default function ProductDetailClient() {
                 ? product.color_stock[selectedColor]
                 : product.stock ?? 0;
 
+    const currentPrice = getVariantPrice(product, selectedColor, selectedSize);
+
     const handleAddToCart = () => {
         if (!product) return;
         addItem({
             id: product.id,
             name: product.name,
-            price: product.base_price,
+            price: currentPrice,
             image: imageUrls[0] ?? "",
             color: selectedColor || undefined,
             size: selectedSize || undefined,
@@ -381,7 +384,7 @@ export default function ProductDetailClient() {
                         {/* Price */}
                         <div className="flex items-baseline gap-2">
                             <span className="text-3xl font-bold" style={{ color: "#c9a45a" }}>
-                                ₹{product.base_price.toLocaleString("en-IN")}
+                                ₹{currentPrice.toLocaleString("en-IN")}
                             </span>
                             <span className="text-sm" style={{ color: "#94a3b8" }}>incl. all taxes</span>
                         </div>

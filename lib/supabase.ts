@@ -27,5 +27,6 @@ export type Product = {
   video_urls?: string[];
   color_stock: Record<string, number>;
   variant_stock: Record<string, number>;
+  variant_prices?: Record<string, number>;
   created_at: string;
 };

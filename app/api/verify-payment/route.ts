@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
+import { getVariantPrice } from "@/lib/pricing";
 
 // Service-role client — never exposed to the browser
 const supabase = createClient(
@@ -255,7 +256,15 @@ export async function POST(req: NextRequest) {
     }
 
     // Basic form field presence check
-    const requiredFormFields = ["name", "email", "phone", "address", "city", "state", "pincode"];
+    const requiredFormFields = [
+      "name",
+      "email",
+      "phone",
+      "address",
+      "city",
+      "state",
+      "pincode",
+    ];
     for (const field of requiredFormFields) {
       if (!form[field]?.toString().trim()) {
         return NextResponse.json(
@@ -300,7 +309,7 @@ export async function POST(req: NextRequest) {
     const ids: string[] = items.map((item: { id: unknown }) => String(item.id));
     const { data: products, error: priceError } = await supabase
       .from("products")
-      .select("id, base_price")
+      .select("id, base_price, variant_prices")
       .in("id", ids);
 
     if (priceError || !products) {
@@ -310,12 +319,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const subtotal = items.reduce((sum: number, item: { id: unknown; quantity: unknown }) => {
-      const product = products.find((p) => p.id === String(item.id));
-      if (!product) return sum;
-      const qty = Math.max(1, Math.min(Math.floor(Number(item.quantity) || 1), 100));
-      return sum + product.base_price * qty;
-    }, 0);
+    const subtotal = items.reduce(
+      (
+        sum: number,
+        item: { id: unknown; quantity: unknown; color?: string; size?: string },
+      ) => {
+        const product = products.find((p) => p.id === String(item.id));
+        if (!product) return sum;
+        const qty = Math.max(
+          1,
+          Math.min(Math.floor(Number(item.quantity) || 1), 100),
+        );
+        return sum + getVariantPrice(product, item.color, item.size) * qty;
+      },
+      0,
+    );
 
     const total = subtotal + getShipping(subtotal);
 
@@ -352,14 +370,20 @@ export async function POST(req: NextRequest) {
     for (const item of items) {
       if (!item.color && !item.size) continue;
       const variantKey = [item.color, item.size].filter(Boolean).join("-");
-      const qty = Math.max(1, Math.min(Math.floor(Number(item.quantity) || 1), 100));
+      const qty = Math.max(
+        1,
+        Math.min(Math.floor(Number(item.quantity) || 1), 100),
+      );
       const { error: stockError } = await supabase.rpc("deduct_variant_stock", {
         p_product_id: String(item.id),
         p_variant_key: variantKey,
         p_qty: qty,
       });
       if (stockError) {
-        console.error(`Stock deduction failed for product ${item.id}:`, stockError);
+        console.error(
+          `Stock deduction failed for product ${item.id}:`,
+          stockError,
+        );
       }
     }
 
@@ -382,9 +406,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error("verify-payment error:", err);
-    return NextResponse.json(
-      { error: "Verification failed" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Verification failed" }, { status: 500 });
   }
 }

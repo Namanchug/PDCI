@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from "react";
 import { supabase, Product } from "@/lib/supabase";
 import Link from "next/link";
+import { getLowestPrice } from "@/lib/pricing";
 
 // ─────────────────────────────────────────────────────────────
 // CATEGORIES
@@ -118,7 +119,8 @@ function ProductCard({ product, index }: { product: Product; index: number }) {
                         style={{ borderTop: "1px solid rgba(201,164,90,0.12)" }}
                     >
                         <span className="text-base font-bold" style={{ color: "#c9a45a" }}>
-                            ₹{product.base_price.toLocaleString("en-IN")}
+                            {getLowestPrice(product) < Math.max(...Object.values(product.variant_prices ?? { a: product.base_price })) && "From "}
+                            ₹{getLowestPrice(product).toLocaleString("en-IN")}
                         </span>
                         <span
                             className="px-3 py-1 text-[0.6rem] font-bold uppercase transition-colors"

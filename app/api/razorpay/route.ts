@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Razorpay from "razorpay";
 import { createClient } from "@supabase/supabase-js";
+import { getVariantPrice } from "@/lib/pricing";
 
 const razorpay = new Razorpay({
   key_id: process.env.RAZORPAY_KEY_ID!,
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
     const ids = items.map((item: any) => item.id);
     const { data: products, error } = await supabase
       .from("products")
-      .select("id, base_price")
+      .select("id, base_price, variant_prices")
       .in("id", ids);
 
     if (error || !products) {
@@ -41,7 +42,8 @@ export async function POST(req: NextRequest) {
     const subtotal = items.reduce((sum: number, item: any) => {
       const product = products.find((p) => p.id === item.id);
       if (!product) return sum;
-      return sum + product.base_price * item.quantity;
+      const price = getVariantPrice(product, item.color, item.size);
+      return sum + price * item.quantity;
     }, 0);
 
     const total = subtotal + getShipping(subtotal);
