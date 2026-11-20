@@ -13,7 +13,7 @@ const SITE_NAME = "Police Dog Centre India";
 export const SITE_URL = "https://www.policedogcentreindia.com";
 const DEFAULT_TITLE = "Police Dog Centre India | K9 Security Services";
 const DEFAULT_DESCRIPTION =
-  "India's premier K9 security solutions provider. Specialized trained dogs for narcotics detection, explosive detection, patrol, tracking, event security, and forensic K9 education, backed by 25+ years of military and police experience.";
+  "India's premier K9 security provider — trained dogs for narcotics & explosive detection, patrol, tracking, and event security. 25+ years of police expertise.";
 const DEFAULT_OG_IMAGE = "/pdci-logo.jpg";
 
 export const metadata: Metadata = {
@@ -100,24 +100,13 @@ const organizationJsonLd = {
   sameAs: [
     "https://www.instagram.com/pdcindia",
   ],
-  address: [
-    {
-      "@type": "PostalAddress",
-      name: "Head Office",
-      streetAddress: "E-601, Jagran CGHS, Plot-17, Dwarka Sector-22",
-      addressLocality: "New Delhi",
-      postalCode: "110077",
-      addressCountry: "IN",
-    },
-    {
-      "@type": "PostalAddress",
-      name: "Training Facilities",
-      streetAddress: "Sainik Farma, Badusarai",
-      addressLocality: "New Delhi",
-      postalCode: "110071",
-      addressCountry: "IN",
-    },
-  ],
+  address: {
+    "@type": "PostalAddress",
+    streetAddress: "E-601, Jagran CGHS, Plot-17, Dwarka Sector-22",
+    addressLocality: "New Delhi",
+    postalCode: "110077",
+    addressCountry: "IN",
+  },
   areaServed: "IN",
   priceRange: "₹₹",
 };

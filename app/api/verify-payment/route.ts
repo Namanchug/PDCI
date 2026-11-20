@@ -39,6 +39,166 @@ type OrderItem = {
   size?: string;
 };
 
+function createTransporter() {
+  return nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    auth: {
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+    },
+  });
+}
+
+// ── Store-owner notification ───────────────────────────────────────────────────
+
+async function sendAdminOrderNotification({
+  form,
+  items,
+  subtotal,
+  shipping,
+  total,
+  address,
+  paymentId,
+  orderId,
+  orderSaved,
+}: {
+  form: Record<string, unknown>;
+  items: OrderItem[];
+  subtotal: number;
+  shipping: number;
+  total: number;
+  address: string;
+  paymentId: string;
+  orderId: string;
+  orderSaved: boolean;
+}) {
+  const recipient =
+    process.env.ORDER_NOTIFY_EMAIL ||
+    process.env.CONTACT_RECIPIENT_EMAIL ||
+    "policedogcentreindia@gmail.com";
+
+  const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+  const placedAt = new Date().toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const totalQty = items.reduce((s, i) => s + Number(i.quantity || 0), 0);
+
+  const itemRows = items
+    .map((item) => {
+      const variant =
+        [item.color, item.size ? `Size ${item.size}` : null]
+          .filter(Boolean)
+          .map(escapeHtml)
+          .join(" · ") || "—";
+      return `
+        <tr>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;">
+            <strong>${escapeHtml(item.name)}</strong><br/>
+            <span style="font-size:12px;color:#6b7280;">ID: ${escapeHtml(item.id)}</span>
+          </td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;">${variant}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:center;font-weight:bold;">${Number(item.quantity)}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right;">${inr(item.price * item.quantity)}</td>
+        </tr>`;
+    })
+    .join("");
+
+  const row = (label: string, value: unknown) => `
+    <tr>
+      <td style="padding:6px 12px 6px 0;width:150px;color:#6b7280;vertical-align:top;">${label}</td>
+      <td style="padding:6px 0;vertical-align:top;">${escapeHtml(value)}</td>
+    </tr>`;
+
+  const html = `
+<div style="font-family:Arial,sans-serif;color:#1f2937;line-height:1.5;max-width:680px;">
+  <div style="background:#0f1f33;color:#f8f2e7;padding:20px 24px;border-radius:12px 12px 0 0;">
+    <p style="margin:0;font-size:11px;letter-spacing:2px;color:#c9a45a;text-transform:uppercase;">PDCI Store · New Order</p>
+    <h2 style="margin:6px 0 0;font-weight:normal;">Order received — please prepare for dispatch</h2>
+  </div>
+  <div style="border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 12px 12px;">
+    ${
+      orderSaved
+        ? ""
+        : `<p style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:12px;border-radius:8px;margin:0 0 20px;">
+            ⚠️ Payment was verified but this order <strong>could not be saved to the database</strong>. Please record it manually.
+          </p>`
+    }
+    <p style="margin:0 0 20px;">
+      A new paid order of <strong>${inr(total)}</strong> (${totalQty} item${totalQty === 1 ? "" : "s"}) was placed on ${escapeHtml(placedAt)} IST.
+      Please pack the items below and arrange shipping to the customer.
+    </p>
+
+    <h3 style="margin:0 0 8px;font-size:14px;text-transform:uppercase;color:#6b7280;">Items to pack</h3>
+    <table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:14px;">
+      <tr style="background:#f9fafb;text-align:left;">
+        <th style="padding:8px;">Product</th>
+        <th style="padding:8px;">Variant</th>
+        <th style="padding:8px;text-align:center;">Qty</th>
+        <th style="padding:8px;text-align:right;">Amount</th>
+      </tr>
+      ${itemRows}
+      <tr><td colspan="3" style="padding:8px;text-align:right;color:#6b7280;">Subtotal</td><td style="padding:8px;text-align:right;">${inr(subtotal)}</td></tr>
+      <tr><td colspan="3" style="padding:8px;text-align:right;color:#6b7280;">Shipping</td><td style="padding:8px;text-align:right;">${shipping === 0 ? "Free" : inr(shipping)}</td></tr>
+      <tr><td colspan="3" style="padding:8px;text-align:right;font-weight:bold;">Total paid</td><td style="padding:8px;text-align:right;font-weight:bold;color:#b8862f;">${inr(total)}</td></tr>
+    </table>
+
+    <h3 style="margin:24px 0 8px;font-size:14px;text-transform:uppercase;color:#6b7280;">Ship to</h3>
+    <table cellpadding="0" cellspacing="0" style="font-size:14px;">
+      ${row("Name", form.name)}
+      ${row("Phone", form.phone)}
+      ${row("Email", form.email)}
+      ${row("Address", address)}
+    </table>
+
+    <h3 style="margin:24px 0 8px;font-size:14px;text-transform:uppercase;color:#6b7280;">Payment</h3>
+    <table cellpadding="0" cellspacing="0" style="font-size:14px;">
+      ${row("Status", "Paid (signature verified)")}
+      ${row("Payment ID", paymentId)}
+      ${row("Razorpay Order ID", orderId)}
+    </table>
+  </div>
+</div>`;
+
+  const text = [
+    "NEW ORDER RECEIVED — please prepare for dispatch",
+    orderSaved ? null : "WARNING: order could not be saved to the database — record it manually.",
+    `Placed: ${placedAt} IST`,
+    "",
+    "Items:",
+    ...items.map(
+      (i) =>
+        `- ${i.name}${i.color ? ` | ${i.color}` : ""}${i.size ? ` | Size ${i.size}` : ""} x${i.quantity} = ${inr(i.price * i.quantity)}`,
+    ),
+    "",
+    `Subtotal: ${inr(subtotal)}`,
+    `Shipping: ${shipping === 0 ? "Free" : inr(shipping)}`,
+    `Total paid: ${inr(total)}`,
+    "",
+    `Ship to: ${form.name}`,
+    `Phone: ${form.phone}`,
+    `Email: ${form.email}`,
+    `Address: ${address}`,
+    "",
+    `Payment ID: ${paymentId}`,
+    `Razorpay Order ID: ${orderId}`,
+  ]
+    .filter((l) => l !== null)
+    .join("\n");
+
+  await createTransporter().sendMail({
+    from: `"PDCI Store" <${process.env.SMTP_USER}>`,
+    to: recipient,
+    replyTo: String(form.email),
+    subject: `🛒 New Order ${inr(total)} — ${String(form.name)} — Prepare for dispatch`,
+    text,
+    html,
+  });
+}
+
 async function sendConfirmationEmail({
   name,
   email,
@@ -56,15 +216,7 @@ async function sendConfirmationEmail({
   address: string;
   paymentId: string;
 }) {
-  const transporter = nodemailer.createTransport({
-    host: "smtp.gmail.com",
-    port: 465,
-    secure: true,
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
-    },
-  });
+  const transporter = createTransporter();
 
   const itemsHtml = items
     .map((item) => {
@@ -335,7 +487,8 @@ export async function POST(req: NextRequest) {
       0,
     );
 
-    const total = subtotal + getShipping(subtotal);
+    const shipping = getShipping(subtotal);
+    const total = subtotal + shipping;
 
     // ── 4. Build address string ───────────────────────────────────────────────
     const address = [
@@ -387,9 +540,10 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ── 7. Send confirmation email ────────────────────────────────────────────
-    try {
-      await sendConfirmationEmail({
+    // ── 7. Send customer confirmation + store-owner notification ──────────────
+    // Sent in parallel; an email failure must not fail the payment response.
+    const [customerMail, adminMail] = await Promise.allSettled([
+      sendConfirmationEmail({
         name: String(form.name),
         email: String(form.email),
         phone: String(form.phone),
@@ -397,10 +551,24 @@ export async function POST(req: NextRequest) {
         total,
         address,
         paymentId: razorpay_payment_id,
-      });
-    } catch (emailErr) {
-      // Email failure must not fail the payment response
-      console.error("Confirmation email failed:", emailErr);
+      }),
+      sendAdminOrderNotification({
+        form,
+        items,
+        subtotal,
+        shipping,
+        total,
+        address,
+        paymentId: razorpay_payment_id,
+        orderId: razorpay_order_id,
+        orderSaved: !orderError,
+      }),
+    ]);
+    if (customerMail.status === "rejected") {
+      console.error("Confirmation email failed:", customerMail.reason);
+    }
+    if (adminMail.status === "rejected") {
+      console.error("Admin order notification failed:", adminMail.reason);
     }
 
     return NextResponse.json({ success: true });

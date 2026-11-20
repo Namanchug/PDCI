@@ -73,6 +73,8 @@ function ProductCard({ product, index }: { product: Product; index: number }) {
                     <img
                         src={allImages[0]}
                         alt={product.name}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-contain"
                     />
 

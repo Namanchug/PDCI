@@ -34,6 +34,8 @@ export default function Header() {
                             <img
                                 src="/logo.jpg"
                                 alt="Police Dog Centre India logo"
+                                width={96}
+                                height={96}
                                 className="h-full w-full object-contain"
                             />
                         </div>

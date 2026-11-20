@@ -68,20 +68,31 @@ export default async function Page({
   const { id } = await params;
   const product = await getProduct(id);
 
+  const productImages = product
+    ? (product.images ?? [])
+        .map((img) => (typeof img === "string" ? img : img?.url))
+        .filter(Boolean)
+    : [];
+
   const productJsonLd = product
     ? {
         "@context": "https://schema.org",
         "@type": "Product",
         name: product.name,
         description: product.description,
-        image: (product.images ?? [])
-          .map((img) => (typeof img === "string" ? img : img?.url))
-          .filter(Boolean),
+        ...(productImages.length > 0 ? { image: productImages } : {}),
         category: product.category,
+        sku: product.id,
+        brand: {
+          "@type": "Brand",
+          name: "Police Dog Centre India",
+        },
         offers: {
           "@type": "Offer",
           priceCurrency: "INR",
           price: product.base_price,
+          priceValidUntil: "2027-12-31",
+          itemCondition: "https://schema.org/NewCondition",
           availability:
             product.stock > 0
               ? "https://schema.org/InStock"

@@ -27,7 +27,7 @@ import { breadcrumbJsonLd, jsonLdScriptProps, SITE_URL } from "@/lib/seo";
 
 const TITLE = "Forensic K9 & Education";
 const DESCRIPTION =
-  "India's pioneering Professional Diploma in Canine Forensics (PDCF)  -  a 6-month hybrid university program by NFSU in collaboration with Police Dog Centre India, bridging K9 training with forensic science and judicial admissibility.";
+  "India's first Professional Diploma in Canine Forensics (PDCF) — a 6-month hybrid NFSU programme with Police Dog Centre India in K9 forensic science.";
 
 export const metadata: Metadata = {
   title: TITLE,

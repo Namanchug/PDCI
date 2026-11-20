@@ -6,7 +6,7 @@ import { breadcrumbJsonLd, jsonLdScriptProps } from "@/lib/seo";
 
 const TITLE = "Accreditations";
 const DESCRIPTION =
-  "Police Dog Centre India holds accreditations from QCI (GeM), KCI, NFSU, ICODD (USA), and Florida International University (FIU), Miami  -  nationally and internationally recognised.";
+  "Police Dog Centre India is accredited by QCI (GeM), KCI, NFSU, ICODD (USA) and Florida International University — nationally and internationally recognised.";
 
 export const metadata: Metadata = {
   title: TITLE,

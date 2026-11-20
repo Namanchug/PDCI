@@ -3,10 +3,10 @@ import HomeClient from "./HomeClient";
 
 const TITLE = "Police Dog Centre India | K9 Security Services";
 const DESCRIPTION =
-  "India's premier K9 security solutions provider. Specialized trained dogs for narcotics detection, explosive detection, patrol, tracking, event security, and forensic K9 education, backed by 25+ years of military and police experience.";
+  "India's premier K9 security provider — trained dogs for narcotics & explosive detection, patrol, tracking, and event security. 25+ years of police expertise.";
 
 export const metadata: Metadata = {
-  title: TITLE,
+  title: { absolute: TITLE },
   description: DESCRIPTION,
   alternates: {
     canonical: "/",

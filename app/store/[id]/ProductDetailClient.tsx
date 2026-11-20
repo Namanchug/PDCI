@@ -349,7 +349,7 @@ export default function ProductDetailClient() {
                                         {isVideo(url) ? (
                                             <video src={url} className="h-full w-full object-contain" />
                                         ) : (
-                                            <img src={url} alt={`${product.name} thumbnail ${i + 1}`} className="h-full w-full object-contain" />
+                                            <img src={url} alt={`${product.name} thumbnail ${i + 1}`} loading="lazy" decoding="async" className="h-full w-full object-contain" />
                                         )}
                                     </button>
                                 ))}
