@@ -55,8 +55,6 @@ const LIMITS: Record<string, number> = {
   "/api/razorpay": 10,
   "/api/verify-payment": 10,
   "/api/contact": 5,
-  "/api/send-order-email": 10,
-  "/api/deduct-stock": 10,
 };
 
 type Entry = { count: number; resetAt: number };

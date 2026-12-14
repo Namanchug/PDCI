@@ -117,47 +117,87 @@ function getMailerConfig() {
   };
 }
 
-function validatePayload(payload: unknown): ContactFormPayload | null {
+// Max lengths per field; anything longer is rejected rather than truncated.
+const FIELD_LIMITS: Record<keyof ContactFormPayload, number> = {
+  name: 100,
+  email: 254,
+  phone: 30,
+  organization: 150,
+  service: 200,
+  preferredDate: 50,
+  participants: 20,
+  message: 5000,
+};
+
+const FIELD_LABELS: Record<keyof ContactFormPayload, string> = {
+  name: "Name",
+  email: "Email",
+  phone: "Phone",
+  organization: "Organization",
+  service: "Service",
+  preferredDate: "Preferred date",
+  participants: "Participants",
+  message: "Message",
+};
+
+// One plain address only — it becomes the email's Reply-To.
+const EMAIL_PATTERN =
+  /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+
+/** Returns a clean payload, or a user-facing error message. */
+function validatePayload(payload: unknown): ContactFormPayload | string {
   if (!payload || typeof payload !== "object") {
-    return null;
+    return "Please complete all required fields before sending.";
+  }
+  const source = payload as Record<string, unknown>;
+  const clean: Partial<Record<keyof ContactFormPayload, string>> = {};
+
+  for (const field of Object.keys(FIELD_LIMITS) as (keyof ContactFormPayload)[]) {
+    const value = source[field];
+    if (value !== undefined && value !== null && typeof value !== "string") {
+      return `${FIELD_LABELS[field]} is invalid.`;
+    }
+    const trimmed = (value ?? "").trim();
+    if (trimmed.length > FIELD_LIMITS[field]) {
+      return `${FIELD_LABELS[field]} is too long (max ${FIELD_LIMITS[field]} characters).`;
+    }
+    clean[field] = trimmed;
   }
 
-  const candidate = payload as Partial<ContactFormPayload>;
-  const requiredFields = [
-    "name",
-    "email",
-    "phone",
-    "service",
-    "message",
-  ] as const;
-
-  if (requiredFields.some((field) => !candidate[field]?.toString().trim())) {
-    return null;
+  const required = ["name", "email", "phone", "service", "message"] as const;
+  if (required.some((field) => !clean[field])) {
+    return "Please complete all required fields before sending.";
+  }
+  if (!EMAIL_PATTERN.test(clean.email!)) {
+    return "Please enter a valid email address.";
   }
 
-  const preferredDate = candidate.preferredDate?.toString().trim();
-  const participants = candidate.participants?.toString().trim();
   return {
-    name: candidate.name?.toString().trim() ?? "",
-    email: candidate.email?.toString().trim() ?? "",
-    phone: candidate.phone?.toString().trim() ?? "",
-    organization: candidate.organization?.toString().trim() ?? "",
-    service: candidate.service?.toString().trim() ?? "",
-    preferredDate: preferredDate || undefined,
-    participants: participants || undefined,
-    message: candidate.message?.toString().trim() ?? "",
+    name: clean.name!,
+    email: clean.email!,
+    phone: clean.phone!,
+    organization: clean.organization ?? "",
+    service: clean.service!,
+    preferredDate: clean.preferredDate || undefined,
+    participants: clean.participants || undefined,
+    message: clean.message!,
   };
 }
 
 export async function POST(request: Request) {
   try {
-    const payload = validatePayload(await request.json());
+    const body = await request.json().catch(() => null);
 
-    if (!payload) {
-      return NextResponse.json(
-        { message: "Please complete all required fields before sending." },
-        { status: 400 },
-      );
+    // Honeypot: the "website" field is hidden from people, so only bots fill
+    // it. Pretend success so they don't learn to skip it.
+    if (body && typeof body === "object" && (body as { website?: unknown }).website) {
+      return NextResponse.json({ message: "Message sent successfully." });
+    }
+
+    const payload = validatePayload(body);
+
+    if (typeof payload === "string") {
+      return NextResponse.json({ message: payload }, { status: 400 });
     }
 
     const { transporter, recipient, fromAddress, fromName } = getMailerConfig();
@@ -173,15 +213,12 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ message: "Message sent successfully." });
   } catch (error) {
+    // Details stay in the server log; never echo internal errors (they can
+    // name env vars, SMTP hosts, etc.) back to the visitor.
     console.error("Contact form email failed", error);
 
     return NextResponse.json(
-      {
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to send message right now. Please try again later.",
-      },
+      { message: "Unable to send message right now. Please try again later." },
       { status: 500 },
     );
   }

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import Razorpay from "razorpay";
 import { createClient } from "@supabase/supabase-js";
-import { getVariantPrice } from "@/lib/pricing";
+import {
+  parseCartItems,
+  priceCart,
+  PRODUCT_PRICING_COLUMNS,
+  type ProductRow,
+} from "@/lib/order";
 
 const razorpay = new Razorpay({
   key_id: process.env.RAZORPAY_KEY_ID!,
@@ -13,22 +18,20 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
 );
 
-function getShipping(price: number): number {
-  if (price >= 2500) return 0;
-  if (price >= 2000) return 250;
-  if (price >= 1000) return 200;
-  return 100;
-}
-
 export async function POST(req: NextRequest) {
   try {
-    const { items } = await req.json();
+    const body = await req.json().catch(() => null);
+
+    const parsed = parseCartItems(body?.items);
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    }
 
     // Fetch real prices from the database
-    const ids = items.map((item: any) => item.id);
+    const ids = [...new Set(parsed.value.map((l) => l.id))];
     const { data: products, error } = await supabase
       .from("products")
-      .select("id, base_price, variant_prices")
+      .select(PRODUCT_PRICING_COLUMNS)
       .in("id", ids);
 
     if (error || !products) {
@@ -39,14 +42,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Calculate total server-side
-    const subtotal = items.reduce((sum: number, item: any) => {
-      const product = products.find((p) => p.id === item.id);
-      if (!product) return sum;
-      const price = getVariantPrice(product, item.color, item.size);
-      return sum + price * item.quantity;
-    }, 0);
-
-    const total = subtotal + getShipping(subtotal);
+    const priced = priceCart(parsed.value, products as ProductRow[]);
+    if (!priced.ok) {
+      return NextResponse.json({ error: priced.error }, { status: 400 });
+    }
+    const { total } = priced.value;
 
     const order = await razorpay.orders.create({
       amount: Math.round(total * 100), // paise

@@ -259,8 +259,10 @@ export default function ContactClient() {
     setFormData(initialFormData);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // Hidden anti-spam field; people never see it, so only bots fill it in.
+    const honeypot = new FormData(e.currentTarget).get("website") ?? "";
     setLoading(true);
     setError("");
 
@@ -315,6 +317,7 @@ export default function ContactClient() {
           preferredDate: formData.preferredDate || undefined,
           participants: formData.participants || undefined,
           message: formData.message,
+          website: honeypot,
         }),
       });
 
@@ -636,6 +639,15 @@ export default function ContactClient() {
                   >
                     Send Us a Message
                   </h2>
+
+                  {/* Honeypot: off-screen and skipped by keyboard/screen readers. */}
+                  <div
+                    aria-hidden="true"
+                    style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}
+                  >
+                    <label htmlFor="website">Website</label>
+                    <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" defaultValue="" />
+                  </div>
 
                   {/* ── Personal Details ── */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-5">
@@ -960,6 +972,7 @@ export default function ContactClient() {
                       id="message"
                       name="message"
                       required
+                      maxLength={5000}
                       rows={5}
                       value={formData.message}
                       onChange={handleChange}

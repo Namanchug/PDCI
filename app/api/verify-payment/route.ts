@@ -2,7 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
-import { getVariantPrice } from "@/lib/pricing";
+import Razorpay from "razorpay";
+import {
+  parseCartItems,
+  priceCart,
+  PRODUCT_PRICING_COLUMNS,
+  type ProductRow,
+} from "@/lib/order";
 
 // Service-role client — never exposed to the browser
 const supabase = createClient(
@@ -10,14 +16,12 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
 );
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
+const razorpay = new Razorpay({
+  key_id: process.env.RAZORPAY_KEY_ID!,
+  key_secret: process.env.RAZORPAY_KEY_SECRET!,
+});
 
-function getShipping(price: number): number {
-  if (price >= 2500) return 0;
-  if (price >= 2000) return 250;
-  if (price >= 1000) return 200;
-  return 100;
-}
+// ── Helpers ────────────────────────────────────────────────────────────────────
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
@@ -26,6 +30,64 @@ function escapeHtml(value: unknown): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+// ── Delivery form ──────────────────────────────────────────────────────────────
+
+type DeliveryForm = {
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+  address2: string;
+  landmark: string;
+  city: string;
+  state: string;
+  pincode: string;
+};
+
+const FORM_RULES: Record<
+  keyof DeliveryForm,
+  { required: boolean; max: number; pattern?: RegExp }
+> = {
+  name: { required: true, max: 100 },
+  email: {
+    required: true,
+    max: 254,
+    pattern: /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/,
+  },
+  phone: { required: true, max: 10, pattern: /^[6-9]\d{9}$/ },
+  address: { required: true, max: 200 },
+  address2: { required: false, max: 200 },
+  landmark: { required: false, max: 200 },
+  city: { required: true, max: 100 },
+  state: { required: true, max: 100 },
+  pincode: { required: true, max: 6, pattern: /^\d{6}$/ },
+};
+
+/** Returns a clean, trimmed form, or an error message. */
+function parseDeliveryForm(raw: unknown): DeliveryForm | string {
+  if (!raw || typeof raw !== "object") return "Missing delivery details";
+  const source = raw as Record<string, unknown>;
+  const out = {} as DeliveryForm;
+
+  for (const [field, rule] of Object.entries(FORM_RULES) as [
+    keyof DeliveryForm,
+    (typeof FORM_RULES)[keyof DeliveryForm],
+  ][]) {
+    const value = source[field];
+    if (value !== undefined && value !== null && typeof value !== "string") {
+      return `Invalid delivery field: ${field}`;
+    }
+    const trimmed = (value ?? "").trim();
+    if (rule.required && !trimmed) return `Missing delivery field: ${field}`;
+    if (trimmed.length > rule.max) return `Delivery field too long: ${field}`;
+    if (trimmed && rule.pattern && !rule.pattern.test(trimmed)) {
+      return `Invalid delivery field: ${field}`;
+    }
+    out[field] = trimmed;
+  }
+  return out;
 }
 
 // ── Email ──────────────────────────────────────────────────────────────────────
@@ -382,13 +444,13 @@ async function sendConfirmationEmail({
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const body = (await req.json().catch(() => null)) ?? {};
     const {
       razorpay_order_id,
       razorpay_payment_id,
       razorpay_signature,
       items,
-      form,
+      form: rawForm,
     } = body;
 
     // ── 1. Validate presence of required fields ──────────────────────────────
@@ -396,10 +458,8 @@ export async function POST(req: NextRequest) {
       typeof razorpay_order_id !== "string" ||
       typeof razorpay_payment_id !== "string" ||
       typeof razorpay_signature !== "string" ||
-      !Array.isArray(items) ||
-      items.length === 0 ||
-      !form ||
-      typeof form !== "object"
+      !/^order_[A-Za-z0-9]{1,40}$/.test(razorpay_order_id) ||
+      !/^pay_[A-Za-z0-9]{1,40}$/.test(razorpay_payment_id)
     ) {
       return NextResponse.json(
         { error: "Missing or invalid required fields" },
@@ -407,23 +467,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Basic form field presence check
-    const requiredFormFields = [
-      "name",
-      "email",
-      "phone",
-      "address",
-      "city",
-      "state",
-      "pincode",
-    ];
-    for (const field of requiredFormFields) {
-      if (!form[field]?.toString().trim()) {
-        return NextResponse.json(
-          { error: `Missing delivery field: ${field}` },
-          { status: 400 },
-        );
-      }
+    // Delivery form: mirror the checkout form's rules server-side. The email
+    // must be exactly one plain address — it's used as a mail recipient, and
+    // nodemailer would treat "a@x.com, b@y.com" as several recipients.
+    const form = parseDeliveryForm(rawForm);
+    if (typeof form === "string") {
+      return NextResponse.json({ error: form }, { status: 400 });
     }
 
     // ── 2. Verify Razorpay HMAC signature ────────────────────────────────────
@@ -457,11 +506,39 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ── 3. Re-verify prices server-side (never trust client amounts) ─────────
-    const ids: string[] = items.map((item: { id: unknown }) => String(item.id));
+    // ── 3. Replay protection: each Razorpay order/payment is processed once ──
+    // A signature stays valid forever, so without this the same payment could
+    // be resubmitted to create many "paid" orders. A repeat returns success
+    // (so a genuine client retry is harmless) but performs no side effects.
+    const { data: existing, error: existingError } = await supabase
+      .from("orders")
+      .select("id")
+      .or(
+        `razorpay_order_id.eq.${razorpay_order_id},razorpay_payment_id.eq.${razorpay_payment_id}`,
+      )
+      .limit(1);
+
+    if (existingError) {
+      console.error("Duplicate-order lookup failed:", existingError);
+      return NextResponse.json(
+        { error: "Could not verify order" },
+        { status: 500 },
+      );
+    }
+    if (existing && existing.length > 0) {
+      return NextResponse.json({ success: true, alreadyProcessed: true });
+    }
+
+    // ── 4. Re-price the cart server-side (never trust client amounts) ───────
+    const parsed = parseCartItems(items);
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    }
+
+    const ids = [...new Set(parsed.value.map((l) => l.id))];
     const { data: products, error: priceError } = await supabase
       .from("products")
-      .select("id, base_price, variant_prices")
+      .select(PRODUCT_PRICING_COLUMNS)
       .in("id", ids);
 
     if (priceError || !products) {
@@ -471,26 +548,41 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const subtotal = items.reduce(
-      (
-        sum: number,
-        item: { id: unknown; quantity: unknown; color?: string; size?: string },
-      ) => {
-        const product = products.find((p) => p.id === String(item.id));
-        if (!product) return sum;
-        const qty = Math.max(
-          1,
-          Math.min(Math.floor(Number(item.quantity) || 1), 100),
-        );
-        return sum + getVariantPrice(product, item.color, item.size) * qty;
-      },
-      0,
-    );
+    const priced = priceCart(parsed.value, products as ProductRow[]);
+    if (!priced.ok) {
+      return NextResponse.json({ error: priced.error }, { status: 400 });
+    }
+    const { lines: pricedItems, subtotal, shipping, total } = priced.value;
 
-    const shipping = getShipping(subtotal);
-    const total = subtotal + shipping;
+    // ── 5. Bind the payment to this cart ──────────────────────────────────────
+    // The signature only proves *some* order was paid. Confirm the amount that
+    // order was created for is exactly what this cart costs, so a cheap payment
+    // can't be reused to confirm an expensive cart.
+    let rzpOrder;
+    try {
+      rzpOrder = await razorpay.orders.fetch(razorpay_order_id);
+    } catch (fetchErr) {
+      console.error("Razorpay order fetch failed:", fetchErr);
+      return NextResponse.json(
+        { error: "Payment verification failed" },
+        { status: 400 },
+      );
+    }
 
-    // ── 4. Build address string ───────────────────────────────────────────────
+    if (
+      Number(rzpOrder.amount) !== Math.round(total * 100) ||
+      rzpOrder.currency !== "INR"
+    ) {
+      console.error(
+        `Cart/payment mismatch for ${razorpay_order_id}: paid ${rzpOrder.amount} paise, cart is ${Math.round(total * 100)} paise`,
+      );
+      return NextResponse.json(
+        { error: "Payment does not match cart" },
+        { status: 400 },
+      );
+    }
+
+    // ── 6. Build address string ───────────────────────────────────────────────
     const address = [
       form.address,
       form.address2,
@@ -501,12 +593,12 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join(", ");
 
-    // ── 5. Insert order (server-side with service role) ───────────────────────
+    // ── 7. Insert order (server-side with service role) ───────────────────────
     const { error: orderError } = await supabase.from("orders").insert({
       customer_name: form.name,
       customer_email: form.email,
       customer_phone: form.phone,
-      items,
+      items: pricedItems,
       total,
       razorpay_order_id,
       razorpay_payment_id,
@@ -515,22 +607,23 @@ export async function POST(req: NextRequest) {
     });
 
     if (orderError) {
+      if (orderError.code === "23505") {
+        // Unique-constraint hit: a concurrent request already recorded this
+        // payment. Stop here so stock and emails aren't processed twice.
+        return NextResponse.json({ success: true, alreadyProcessed: true });
+      }
       // Payment is verified — log but don't block the response
       console.error("Order insert error:", orderError);
     }
 
-    // ── 6. Deduct stock ───────────────────────────────────────────────────────
-    for (const item of items) {
+    // ── 8. Deduct stock ───────────────────────────────────────────────────────
+    for (const item of pricedItems) {
       if (!item.color && !item.size) continue;
       const variantKey = [item.color, item.size].filter(Boolean).join("-");
-      const qty = Math.max(
-        1,
-        Math.min(Math.floor(Number(item.quantity) || 1), 100),
-      );
       const { error: stockError } = await supabase.rpc("deduct_variant_stock", {
-        p_product_id: String(item.id),
+        p_product_id: item.id,
         p_variant_key: variantKey,
-        p_qty: qty,
+        p_qty: item.quantity,
       });
       if (stockError) {
         console.error(
@@ -540,21 +633,21 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ── 7. Send customer confirmation + store-owner notification ──────────────
+    // ── 9. Send customer confirmation + store-owner notification ──────────────
     // Sent in parallel; an email failure must not fail the payment response.
     const [customerMail, adminMail] = await Promise.allSettled([
       sendConfirmationEmail({
         name: String(form.name),
         email: String(form.email),
         phone: String(form.phone),
-        items,
+        items: pricedItems,
         total,
         address,
         paymentId: razorpay_payment_id,
       }),
       sendAdminOrderNotification({
         form,
-        items,
+        items: pricedItems,
         subtotal,
         shipping,
         total,
