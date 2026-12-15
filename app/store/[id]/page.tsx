@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { permanentRedirect } from "next/navigation";
+import Link from "next/link";
 import { supabase, Product } from "@/lib/supabase";
 import ProductDetailClient from "./ProductDetailClient";
 import { breadcrumbJsonLd, jsonLdScriptProps } from "@/lib/seo";
 
 // Metadata only needs to be reasonably fresh, not real-time — avoids a DB
-// round trip on every crawl/share while still picking up edits within an hour.
-export const revalidate = 3600;
+// round trip on every crawl/share while still picking up edits within a minute.
+export const revalidate = 60;
 
 function firstImageUrl(images: Product["images"] | undefined): string | undefined {
   if (!images || images.length === 0) return undefined;
@@ -30,9 +31,9 @@ export async function generateMetadata({
   const { id } = await params;
   const product = await getProduct(id);
 
-  if (!product) {
+  if (!product || !product.is_visible) {
     return {
-      title: "Product Not Found",
+      title: product ? "Product Not Available" : "Product Not Found",
       robots: { index: false, follow: true },
     };
   }
@@ -74,6 +75,37 @@ export default async function Page({
 
   if (product && product.slug !== id) {
     permanentRedirect(`/store/${product.slug}`);
+  }
+
+  if (product && !product.is_visible) {
+    return (
+      <section className="flex min-h-[60vh] items-center justify-center px-4 py-20" style={{ background: "#f9f6f1" }}>
+        <div className="max-w-md text-center">
+          <h1 className="mb-3 text-2xl font-bold" style={{ fontFamily: "Georgia, serif", color: "#0a1628" }}>
+            {product.name}
+          </h1>
+          <p className="mb-8" style={{ color: "#64748b" }}>
+            This product is not available right now. Browse our other K9 equipment or contact us for details.
+          </p>
+          <div className="flex flex-col justify-center gap-3 sm:flex-row">
+            <Link
+              href="/store"
+              className="inline-flex items-center justify-center rounded px-6 py-3 font-semibold text-white"
+              style={{ background: "#0a1628" }}
+            >
+              Back to Store
+            </Link>
+            <Link
+              href="/contact"
+              className="inline-flex items-center justify-center rounded border px-6 py-3 font-semibold"
+              style={{ borderColor: "#c9a45a", color: "#0a1628" }}
+            >
+              Contact Us
+            </Link>
+          </div>
+        </div>
+      </section>
+    );
   }
 
   const productImages = product

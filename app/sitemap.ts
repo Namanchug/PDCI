@@ -27,7 +27,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const { data } = await supabase
       .from("products")
-      .select("slug, created_at");
+      .select("slug, created_at")
+      .eq("is_visible", true);
 
     if (data) {
       productEntries = data.map((product: { slug: string; created_at?: string }) => ({

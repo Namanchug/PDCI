@@ -4,8 +4,9 @@ import { breadcrumbJsonLd, jsonLdScriptProps, SITE_URL } from "@/lib/seo";
 import { supabase, Product } from "@/lib/supabase";
 
 // Product listings are rendered into the server HTML (so Googlebot sees them
-// without running JavaScript) and refreshed at most once an hour.
-export const revalidate = 3600;
+// without running JavaScript) and refreshed at most once a minute,
+// so visibility changes in Supabase show up without a redeploy.
+export const revalidate = 60;
 
 const breadcrumbs = breadcrumbJsonLd([
   { name: "Home", path: "/" },
@@ -38,6 +39,7 @@ async function getProducts(): Promise<Product[] | null> {
     const { data, error } = await supabase
       .from("products")
       .select("*")
+      .eq("is_visible", true)
       .order("created_at", { ascending: true });
     if (error || !data) return null;
     return data as Product[];
@@ -60,7 +62,7 @@ export default async function Page() {
           itemListElement: products.map((product, i) => ({
             "@type": "ListItem",
             position: i + 1,
-            url: `${SITE_URL}/store/${product.id}`,
+            url: `${SITE_URL}/store/${product.slug}`,
             name: product.name,
           })),
         }

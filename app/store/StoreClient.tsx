@@ -162,6 +162,7 @@ export default function StoreClient({
             const { data, error } = await supabase
                 .from("products")
                 .select("*")
+                .eq("is_visible", true)
                 .order("created_at", { ascending: true });
             if (!error && data) setProducts(data);
             setLoading(false);
