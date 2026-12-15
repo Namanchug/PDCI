@@ -57,7 +57,7 @@ function ProductCard({ product, index }: { product: Product; index: number }) {
     const allImages = getImages(product.images);
 
     return (
-        <Link href={`/store/${product.id}`}>
+        <Link href={`/store/${product.slug}`}>
             <div
                 className="group flex flex-col overflow-hidden cursor-pointer transition-all duration-300 hover:-translate-y-1 hover:shadow-xl"
                 style={{

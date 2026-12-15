@@ -26,7 +26,7 @@ export default function ProductDetailClient() {
             const { data } = await supabase
                 .from("products")
                 .select("*")
-                .eq("id", id)
+                .eq("slug", id)
                 .single();
             if (data) {
                 setProduct(data);

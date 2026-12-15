@@ -7,6 +7,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 export type Product = {
   id: string;
+  slug: string;
   name: string;
   description: string;
   base_price: number;

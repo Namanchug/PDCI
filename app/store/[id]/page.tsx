@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { permanentRedirect } from "next/navigation";
 import { supabase, Product } from "@/lib/supabase";
 import ProductDetailClient from "./ProductDetailClient";
 import { breadcrumbJsonLd, jsonLdScriptProps } from "@/lib/seo";
@@ -13,8 +14,11 @@ function firstImageUrl(images: Product["images"] | undefined): string | undefine
   return typeof first === "string" ? first : first?.url;
 }
 
-async function getProduct(id: string): Promise<Product | null> {
-  const { data } = await supabase.from("products").select("*").eq("id", id).single();
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function getProduct(param: string): Promise<Product | null> {
+  const column = UUID_PATTERN.test(param) ? "id" : "slug";
+  const { data } = await supabase.from("products").select("*").eq(column, param).single();
   return data ?? null;
 }
 
@@ -37,7 +41,7 @@ export async function generateMetadata({
     product.description?.slice(0, 160) ||
     `${product.name} — available from the Police Dog Centre India K9 equipment store.`;
   const image = firstImageUrl(product.images);
-  const url = `/store/${product.id}`;
+  const url = `/store/${product.slug}`;
 
   return {
     title: product.name,
@@ -68,6 +72,10 @@ export default async function Page({
   const { id } = await params;
   const product = await getProduct(id);
 
+  if (product && product.slug !== id) {
+    permanentRedirect(`/store/${product.slug}`);
+  }
+
   const productImages = product
     ? (product.images ?? [])
         .map((img) => (typeof img === "string" ? img : img?.url))
@@ -97,7 +105,7 @@ export default async function Page({
             product.stock > 0
               ? "https://schema.org/InStock"
               : "https://schema.org/OutOfStock",
-          url: `https://www.policedogcentreindia.com/store/${product.id}`,
+          url: `https://www.policedogcentreindia.com/store/${product.slug}`,
         },
       }
     : null;
@@ -105,7 +113,7 @@ export default async function Page({
   const breadcrumbs = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "Store", path: "/store" },
-    { name: product?.name ?? "Product", path: `/store/${id}` },
+    { name: product?.name ?? "Product", path: `/store/${product?.slug ?? id}` },
   ]);
 
   return (
