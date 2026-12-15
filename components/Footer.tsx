@@ -109,7 +109,7 @@ export default function Footer() {
             <ul className="space-y-4 text-sm">
               <li className="flex gap-3">
                 <MapPin className="w-4 h-4 text-[#c9a45a] mt-0.5 shrink-0" />
-                <span>Training Facilities: Sainik Farma, GXMH+3FQ, Badusarai, New Delhi, Delhi, 110071</span>
+                <span>Training Facilities: Sainik Farms, GXMH+3FQ, Badusarai, New Delhi, Delhi, 110071</span>
               </li>
               <li className="flex gap-3">
                 <MapPin className="w-4 h-4 text-[#c9a45a] mt-0.5 shrink-0" />

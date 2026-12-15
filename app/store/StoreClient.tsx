@@ -145,35 +145,34 @@ function ProductCard({ product, index }: { product: Product; index: number }) {
 // ─────────────────────────────────────────────────────────────
 // STORE PAGE
 // ─────────────────────────────────────────────────────────────
-export default function StoreClient() {
-    const [products, setProducts] = useState<Product[]>([]);
-    const [filtered, setFiltered] = useState<Product[]>([]);
+export default function StoreClient({
+    initialProducts,
+}: {
+    // null = the server-side fetch failed; fall back to fetching in the browser.
+    initialProducts: Product[] | null;
+}) {
+    const [products, setProducts] = useState<Product[]>(initialProducts ?? []);
     const [activeCategory, setActiveCategory] = useState("All");
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(initialProducts === null);
     const catBarRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
+        if (initialProducts !== null) return;
         async function fetchProducts() {
             const { data, error } = await supabase
                 .from("products")
                 .select("*")
                 .order("created_at", { ascending: true });
-            if (!error && data) {
-                setProducts(data);
-                setFiltered(data);
-            }
+            if (!error && data) setProducts(data);
             setLoading(false);
         }
         fetchProducts();
-    }, []);
+    }, [initialProducts]);
 
-    useEffect(() => {
-        setFiltered(
-            activeCategory === "All"
-                ? products
-                : products.filter((p) => p.category === activeCategory)
-        );
-    }, [activeCategory, products]);
+    const filtered =
+        activeCategory === "All"
+            ? products
+            : products.filter((p) => p.category === activeCategory);
 
     // Offset sticky category bar below sticky header
     useEffect(() => {
